@@ -1,0 +1,13 @@
+.git/**
+.github/**
+.gitignore
+.editorconfig
+.vscode/**
+.vscode-test/**
+dist/**
+e2e-output/**
+hook/**
+scripts/**
+test/**
+node_modules/**
+**/*.vsix

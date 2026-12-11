@@ -1,0 +1,20 @@
+# Build output
+dist/
+*.vsix
+
+# Dependencies (none today, but vsce and editors may create them)
+node_modules/
+
+# Editor test runs
+.vscode-test/
+e2e-output/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~

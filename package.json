@@ -1,0 +1,104 @@
+{
+    "name": "claude-review",
+    "displayName": "Claude Review",
+    "description": "Review queue for Claude Code edits: inline diffs with per-change accept and reject, and a list of every changed file.",
+    "version": "0.2.0",
+    "publisher": "local",
+    "license": "MIT",
+    "engines": {
+        "vscode": "^1.90.0"
+    },
+    "categories": [
+        "Other"
+    ],
+    "keywords": [
+        "claude",
+        "claude code",
+        "ai",
+        "review",
+        "diff"
+    ],
+    "main": "./src/extension.js",
+    "activationEvents": [
+        "onStartupFinished"
+    ],
+    "scripts": {
+        "test": "node test/diff.test.js && node test/hook.test.js",
+        "test:e2e": "node test/e2e/run.js",
+        "package": "bash scripts/build-vsix.sh"
+    },
+    "contributes": {
+        "configuration": {
+            "title": "Claude Review",
+            "properties": {
+                "claudeReview.revealOnFirstChange": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the list of Claude changes when the first pending change appears, without moving focus."
+                }
+            }
+        },
+        "viewsContainers": {
+            "activitybar": [
+                {
+                    "id": "claudeReview",
+                    "title": "Claude Review",
+                    "icon": "media/icon.svg"
+                }
+            ]
+        },
+        "views": {
+            "claudeReview": [
+                {
+                    "id": "claudeReview.files",
+                    "name": "Claude Changes"
+                }
+            ]
+        },
+        "commands": [
+            { "command": "claudeReview.acceptHunk", "title": "Accept Change", "icon": "$(check)", "category": "Claude Review" },
+            { "command": "claudeReview.rejectHunk", "title": "Reject Change", "icon": "$(discard)", "category": "Claude Review" },
+            { "command": "claudeReview.acceptFile", "title": "Accept File", "icon": "$(check)", "category": "Claude Review" },
+            { "command": "claudeReview.rejectFile", "title": "Reject File", "icon": "$(discard)", "category": "Claude Review" },
+            { "command": "claudeReview.acceptAll", "title": "Accept All", "icon": "$(check-all)", "category": "Claude Review" },
+            { "command": "claudeReview.rejectAll", "title": "Reject All", "icon": "$(close-all)", "category": "Claude Review" },
+            { "command": "claudeReview.openDiff", "title": "Open Review", "icon": "$(git-compare)", "category": "Claude Review" },
+            { "command": "claudeReview.nextFile", "title": "Next File", "icon": "$(arrow-down)", "category": "Claude Review" },
+            { "command": "claudeReview.previousFile", "title": "Previous File", "icon": "$(arrow-up)", "category": "Claude Review" },
+            { "command": "claudeReview.refresh", "title": "Refresh", "icon": "$(refresh)", "category": "Claude Review" },
+            { "command": "claudeReview.acceptHunkAtCursor", "title": "Accept Change at Cursor", "category": "Claude Review" },
+            { "command": "claudeReview.rejectHunkAtCursor", "title": "Reject Change at Cursor", "category": "Claude Review" }
+        ],
+        "menus": {
+            "comments/commentThread/title": [
+                { "command": "claudeReview.acceptHunk", "group": "navigation@1", "when": "commentController == claudeReview" },
+                { "command": "claudeReview.rejectHunk", "group": "navigation@2", "when": "commentController == claudeReview" }
+            ],
+            "view/title": [
+                { "command": "claudeReview.acceptAll", "group": "navigation@1", "when": "view == claudeReview.files && claudeReview.hasPending" },
+                { "command": "claudeReview.rejectAll", "group": "navigation@2", "when": "view == claudeReview.files && claudeReview.hasPending" },
+                { "command": "claudeReview.refresh", "group": "navigation@3", "when": "view == claudeReview.files" }
+            ],
+            "view/item/context": [
+                { "command": "claudeReview.acceptFile", "group": "inline@1", "when": "view == claudeReview.files && viewItem == claudeReviewFile" },
+                { "command": "claudeReview.rejectFile", "group": "inline@2", "when": "view == claudeReview.files && viewItem == claudeReviewFile" },
+                { "command": "claudeReview.acceptHunk", "group": "inline@1", "when": "view == claudeReview.files && viewItem == claudeReviewHunk" },
+                { "command": "claudeReview.rejectHunk", "group": "inline@2", "when": "view == claudeReview.files && viewItem == claudeReviewHunk" }
+            ],
+            "editor/title": [
+                { "command": "claudeReview.previousFile", "group": "navigation@91", "when": "resourcePath in claudeReview.pendingPaths" },
+                { "command": "claudeReview.nextFile", "group": "navigation@92", "when": "resourcePath in claudeReview.pendingPaths" },
+                { "command": "claudeReview.acceptFile", "group": "navigation@93", "when": "resourcePath in claudeReview.pendingPaths" },
+                { "command": "claudeReview.rejectFile", "group": "navigation@94", "when": "resourcePath in claudeReview.pendingPaths" }
+            ],
+            "commandPalette": [
+                { "command": "claudeReview.acceptHunk", "when": "false" },
+                { "command": "claudeReview.rejectHunk", "when": "false" }
+            ]
+        },
+        "keybindings": [
+            { "command": "claudeReview.acceptHunkAtCursor", "key": "ctrl+alt+y", "when": "editorTextFocus && resourcePath in claudeReview.pendingPaths" },
+            { "command": "claudeReview.rejectHunkAtCursor", "key": "ctrl+alt+n", "when": "editorTextFocus && resourcePath in claudeReview.pendingPaths" }
+        ]
+    }
+}
