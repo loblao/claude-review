@@ -1,8 +1,8 @@
 {
     "name": "claude-review",
     "displayName": "Claude Review",
-    "description": "Review queue for Claude Code edits: inline diffs with per-change accept and reject, and a list of every changed file.",
-    "version": "0.2.0",
+    "description": "Review queue for Claude Code edits: inline diffs with per-change accept and reject, and the changed files listed per Claude session.",
+    "version": "0.3.0",
     "publisher": "local",
     "license": "MIT",
     "engines": {
@@ -23,7 +23,7 @@
         "onStartupFinished"
     ],
     "scripts": {
-        "test": "node test/diff.test.js && node test/hook.test.js",
+        "test": "node test/diff.test.js && node test/hook.test.js && node test/state.test.js",
         "test:e2e": "node test/e2e/run.js",
         "package": "bash scripts/build-vsix.sh"
     },
@@ -60,9 +60,12 @@
             { "command": "claudeReview.rejectHunk", "title": "Reject Change", "icon": "$(discard)", "category": "Claude Review" },
             { "command": "claudeReview.acceptFile", "title": "Accept File", "icon": "$(check)", "category": "Claude Review" },
             { "command": "claudeReview.rejectFile", "title": "Reject File", "icon": "$(discard)", "category": "Claude Review" },
+            { "command": "claudeReview.acceptAgent", "title": "Accept All Changes of This Agent", "icon": "$(check-all)", "category": "Claude Review" },
+            { "command": "claudeReview.rejectAgent", "title": "Reject All Changes of This Agent", "icon": "$(close-all)", "category": "Claude Review" },
             { "command": "claudeReview.acceptAll", "title": "Accept All", "icon": "$(check-all)", "category": "Claude Review" },
             { "command": "claudeReview.rejectAll", "title": "Reject All", "icon": "$(close-all)", "category": "Claude Review" },
-            { "command": "claudeReview.openDiff", "title": "Open Review", "icon": "$(git-compare)", "category": "Claude Review" },
+            { "command": "claudeReview.openFile", "title": "Open Review", "icon": "$(go-to-file)", "category": "Claude Review" },
+            { "command": "claudeReview.openDiff", "title": "Open Diff", "icon": "$(git-compare)", "category": "Claude Review" },
             { "command": "claudeReview.nextFile", "title": "Next File", "icon": "$(arrow-down)", "category": "Claude Review" },
             { "command": "claudeReview.previousFile", "title": "Previous File", "icon": "$(arrow-up)", "category": "Claude Review" },
             { "command": "claudeReview.refresh", "title": "Refresh", "icon": "$(refresh)", "category": "Claude Review" },
@@ -80,6 +83,9 @@
                 { "command": "claudeReview.refresh", "group": "navigation@3", "when": "view == claudeReview.files" }
             ],
             "view/item/context": [
+                { "command": "claudeReview.acceptAgent", "group": "inline@1", "when": "view == claudeReview.files && viewItem == claudeReviewAgent" },
+                { "command": "claudeReview.rejectAgent", "group": "inline@2", "when": "view == claudeReview.files && viewItem == claudeReviewAgent" },
+                { "command": "claudeReview.openDiff", "group": "inline@0", "when": "view == claudeReview.files && viewItem == claudeReviewFile" },
                 { "command": "claudeReview.acceptFile", "group": "inline@1", "when": "view == claudeReview.files && viewItem == claudeReviewFile" },
                 { "command": "claudeReview.rejectFile", "group": "inline@2", "when": "view == claudeReview.files && viewItem == claudeReviewFile" },
                 { "command": "claudeReview.acceptHunk", "group": "inline@1", "when": "view == claudeReview.files && viewItem == claudeReviewHunk" },
@@ -93,7 +99,9 @@
             ],
             "commandPalette": [
                 { "command": "claudeReview.acceptHunk", "when": "false" },
-                { "command": "claudeReview.rejectHunk", "when": "false" }
+                { "command": "claudeReview.rejectHunk", "when": "false" },
+                { "command": "claudeReview.acceptAgent", "when": "false" },
+                { "command": "claudeReview.rejectAgent", "when": "false" }
             ]
         },
         "keybindings": [

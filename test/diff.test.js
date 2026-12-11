@@ -133,4 +133,57 @@ for (let seed = 1; seed <= 3000; seed++) {
     checks++;
 }
 
+// merge3: properties that hold for any inputs.
+for (let seed = 1; seed <= 3000; seed++) {
+    const r = rnd(seed * 7919);
+    const o = randomLines(r, Math.floor(r() * 25));
+    const a = mutate(r, o);
+    const b = mutate(r, o);
+    assert.deepEqual(d.merge3(o, a, o), a, `seed ${seed}: theirs unchanged`);
+    assert.deepEqual(d.merge3(o, o, b), b, `seed ${seed}: ours unchanged`);
+    assert.deepEqual(d.merge3(o, a, a), a, `seed ${seed}: same change on both sides`);
+    checks += 3;
+}
+
+// merge3: changes far apart both apply.
+for (let seed = 1; seed <= 1000; seed++) {
+    const r = rnd(seed * 104729);
+    const top = randomLines(r, 1 + Math.floor(r() * 8));
+    const bottom = randomLines(r, 1 + Math.floor(r() * 8));
+    const o = top.concat(['=sep1=', '=sep2=', '=sep3='], bottom);
+    const topEdited = mutate(r, top).filter((l) => !l.startsWith('='));
+    const bottomEdited = mutate(r, bottom).filter((l) => !l.startsWith('='));
+    const a = topEdited.concat(['=sep1=', '=sep2=', '=sep3='], bottom);
+    const b = top.concat(['=sep1=', '=sep2=', '=sep3='], bottomEdited);
+    assert.deepEqual(d.merge3(o, a, b), topEdited.concat(['=sep1=', '=sep2=', '=sep3='], bottomEdited),
+        `seed ${seed}: disjoint edits`);
+    checks++;
+}
+
+// merge3: concrete cases.
+{
+    const L = (s) => d.splitLines(s);
+    const o = L('a\nb\nc\nd\ne');
+    // Disjoint replacements.
+    assert.deepEqual(d.merge3(o, L('A\nb\nc\nd\ne'), L('a\nb\nc\nd\nE')), L('A\nb\nc\nd\nE'));
+    // Conflict on the same line: theirs wins.
+    assert.deepEqual(d.merge3(o, L('a\nB1\nc\nd\ne'), L('a\nB2\nc\nd\ne')), L('a\nB2\nc\nd\ne'));
+    // Overlapping blocks: theirs wins for the whole block.
+    assert.deepEqual(d.merge3(o, L('a\nX\nY\nd\ne'), L('a\nb\nZ\nW\ne')), L('a\nb\nZ\nW\ne'));
+    // Insertion right before a replaced line: both apply, insertion first.
+    assert.deepEqual(d.merge3(o, L('a\nnew\nb\nc\nd\ne'), L('a\nB\nc\nd\ne')), L('a\nnew\nB\nc\nd\ne'));
+    // Insertion right after a replaced line: both apply, insertion last.
+    assert.deepEqual(d.merge3(o, L('a\nb\nnew\nc\nd\ne'), L('a\nB\nc\nd\ne')), L('a\nB\nnew\nc\nd\ne'));
+    // Two insertions at the same point conflict: theirs wins.
+    assert.deepEqual(d.merge3(o, L('a\nX\nb\nc\nd\ne'), L('a\nY\nb\nc\nd\ne')), L('a\nY\nb\nc\nd\ne'));
+    // Deletion on one side, replacement elsewhere on the other.
+    assert.deepEqual(d.merge3(o, L('a\nc\nd\ne'), L('a\nb\nc\nD\ne')), L('a\nc\nD\ne'));
+    // Text version and its shortcuts.
+    assert.equal(d.merge3Text('x\ny', 'X\ny', 'x\nY'), 'X\nY');
+    assert.equal(d.merge3Text('x', 'x', 'y'), 'y');
+    assert.equal(d.merge3Text('x', 'y', 'x'), 'y');
+    assert.equal(d.merge3Text('', '', 'new file'), 'new file');
+    checks += 11;
+}
+
 console.log(`diff tests ok (${checks} checks)`);

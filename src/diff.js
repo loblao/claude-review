@@ -168,6 +168,70 @@ function rejectHunk(baseLines, curLines, h) {
         .concat(curLines.slice(h.newStart + h.newLines));
 }
 
+// Whether two hunks of diffs from the same ancestor touch the same lines.
+// Two insertions at the same point overlap. An insertion at the edge of a
+// replaced block does not: it goes before or after the block.
+function overlaps(s1, e1, s2, e2) {
+    if (s1 === e1 && s2 === e2) return s1 === s2;
+    if (s1 === e1) return s2 < s1 && s1 < e2;
+    if (s2 === e2) return s1 < s2 && s2 < e1;
+    return s1 < e2 && s2 < e1;
+}
+
+// Three-way merge of line arrays: applies the changes ancestor -> ours and
+// ancestor -> theirs to the ancestor. Where both sides change the same lines,
+// theirs wins. Used to move a review base along with edits made by others:
+// ours is the base, theirs is the file after someone else changed it.
+function merge3(ancestor, ours, theirs) {
+    const hunks = diffLines(ancestor, ours).map((h) => ({ ...h, side: 'ours' }))
+        .concat(diffLines(ancestor, theirs).map((h) => ({ ...h, side: 'theirs' })))
+        .sort((x, y) => x.oldStart - y.oldStart || x.oldLines - y.oldLines);
+
+    const out = [];
+    let at = 0; // next ancestor line to copy
+    let group = [];
+    let gs = 0;
+    let ge = 0;
+    const flush = () => {
+        if (!group.length) return;
+        out.push(...ancestor.slice(at, gs));
+        // A group with changes from both sides is a conflict: theirs wins.
+        const side = group.some((h) => h.side === 'theirs') ? 'theirs' : 'ours';
+        let pos = gs;
+        for (const h of group) {
+            if (h.side !== side) continue;
+            out.push(...ancestor.slice(pos, h.oldStart), ...h.newText);
+            pos = h.oldStart + h.oldLines;
+        }
+        out.push(...ancestor.slice(pos, ge));
+        at = ge;
+        group = [];
+    };
+    for (const h of hunks) {
+        const s = h.oldStart;
+        const e = h.oldStart + h.oldLines;
+        if (group.length && overlaps(gs, ge, s, e)) {
+            group.push(h);
+            ge = Math.max(ge, e);
+            continue;
+        }
+        flush();
+        group = [h];
+        gs = s;
+        ge = e;
+    }
+    flush();
+    out.push(...ancestor.slice(at));
+    return out;
+}
+
+// Text version of merge3.
+function merge3Text(ancestor, ours, theirs) {
+    if (ours === ancestor) return theirs;
+    if (theirs === ancestor || theirs === ours) return ours;
+    return joinLines(merge3(splitLines(ancestor), splitLines(ours), splitLines(theirs)));
+}
+
 // The smallest single replacement that turns oldText into newText.
 function minimalEdit(oldText, newText) {
     let p = 0;
@@ -189,5 +253,7 @@ module.exports = {
     diffLines,
     acceptHunk,
     rejectHunk,
+    merge3,
+    merge3Text,
     minimalEdit,
 };

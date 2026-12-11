@@ -16,68 +16,95 @@ const env = { ...process.env, CLAUDE_REVIEW_STATE_DIR: state };
 let checks = 0;
 
 function hook(input) {
-    const r = spawnSync('python3', [HOOK], { input, env, encoding: 'utf8' });
+    const r = spawnSync('python3', [HOOK], {
+        input: typeof input === 'string' ? input : JSON.stringify(input), env, encoding: 'utf8',
+    });
     assert.equal(r.status, 0, 'the hook must always exit 0: ' + r.stderr);
     assert.equal(r.stdout, '', 'the hook must print nothing');
     checks++;
 }
 
-function edit(tool, file) {
-    hook(JSON.stringify({ tool_name: tool, tool_input: { file_path: file }, session_id: 's1' }));
+function claude(event, tool, file, extra = {}) {
+    hook({
+        hook_event_name: event, tool_name: tool, tool_input: { file_path: file },
+        session_id: 's1', tool_use_id: 'tu1', transcript_path: '/x/s1.jsonl', cwd: tmp, ...extra,
+    });
 }
 
-function stateOf(file) {
-    const key = crypto.createHash('sha1').update(file, 'utf8').digest('hex');
-    const metaFile = path.join(state, key + '.json');
-    if (!fs.existsSync(metaFile)) return null;
-    return {
-        meta: JSON.parse(fs.readFileSync(metaFile, 'utf8')),
-        base: fs.readFileSync(path.join(state, key + '.base'), 'utf8'),
-    };
+function folderOf(file) {
+    return path.join(state, 'files', crypto.createHash('sha1').update(file, 'utf8').digest('hex'));
+}
+
+function events(file) {
+    const dir = path.join(folderOf(file), 'events');
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort().map((n) => ({
+        meta: JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')),
+        snap: fs.readFileSync(path.join(dir, n.replace(/\.json$/, '.snap')), 'utf8'),
+    }));
 }
 
 try {
-    // First edit of an existing file: the base is a copy of it.
-    const existing = path.join(tmp, 'a.txt');
-    fs.writeFileSync(existing, 'one\ntwo\n');
-    edit('Edit', existing);
-    let s = stateOf(existing);
-    assert.ok(s, 'an entry is created');
-    assert.equal(s.base, 'one\ntwo\n');
-    assert.equal(s.meta.path, existing);
-    assert.equal(s.meta.created, false);
-    assert.equal(s.meta.tool, 'Edit');
-    assert.equal(s.meta.session, 's1');
+    // Before and after an edit: one snapshot each, in order.
+    const file = path.join(tmp, 'a.txt');
+    fs.writeFileSync(file, 'one\ntwo\n');
+    claude('PreToolUse', 'Edit', file);
+    fs.writeFileSync(file, 'one\nTWO\n');
+    claude('PostToolUse', 'Edit', file);
+    const ev = events(file);
+    assert.equal(ev.length, 2);
+    assert.equal(ev[0].meta.kind, 'pre');
+    assert.equal(ev[0].snap, 'one\ntwo\n');
+    assert.equal(ev[1].meta.kind, 'post');
+    assert.equal(ev[1].snap, 'one\nTWO\n');
+    assert.equal(ev[0].meta.session, 's1');
+    assert.equal(ev[0].meta.toolUseId, 'tu1');
+    assert.equal(ev[0].meta.transcript, '/x/s1.jsonl');
+    assert.equal(ev[0].meta.missing, false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folderOf(file), 'file.json'), 'utf8')), { path: file });
 
-    // Later edits keep the original base.
-    fs.writeFileSync(existing, 'one\nTWO\n');
-    edit('Edit', existing);
-    s = stateOf(existing);
-    assert.equal(s.base, 'one\ntwo\n');
-
-    // A file Claude creates gets an empty base.
+    // A file Claude creates: the pre snapshot is empty and marked missing.
     const created = path.join(tmp, 'new', 'b.txt');
-    edit('Write', created);
-    s = stateOf(created);
-    assert.equal(s.base, '');
-    assert.equal(s.meta.created, true);
+    claude('PreToolUse', 'Write', created);
+    assert.equal(events(created)[0].snap, '');
+    assert.equal(events(created)[0].meta.missing, true);
+
+    // Subagents are told apart by agent_id.
+    const sub = path.join(tmp, 'sub.txt');
+    fs.writeFileSync(sub, 'x');
+    claude('PreToolUse', 'Edit', sub, { agent_id: 'ag1', agent_type: 'Explore' });
+    assert.equal(events(sub)[0].meta.agentId, 'ag1');
+    assert.equal(events(sub)[0].meta.agentType, 'Explore');
 
     // Notebooks pass notebook_path instead of file_path.
     const notebook = path.join(tmp, 'c.ipynb');
     fs.writeFileSync(notebook, '{}');
-    hook(JSON.stringify({ tool_name: 'NotebookEdit', tool_input: { notebook_path: notebook } }));
-    assert.equal(stateOf(notebook).base, '{}');
+    hook({ hook_event_name: 'PreToolUse', tool_name: 'NotebookEdit', tool_input: { notebook_path: notebook } });
+    assert.equal(events(notebook)[0].snap, '{}');
 
     // Relative paths resolve against the cwd Claude Code sends.
     fs.writeFileSync(path.join(tmp, 'd.txt'), 'd');
-    hook(JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: 'd.txt' }, cwd: tmp }));
-    assert.equal(stateOf(path.join(tmp, 'd.txt')).base, 'd');
+    hook({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'd.txt' }, cwd: tmp });
+    assert.equal(events(path.join(tmp, 'd.txt'))[0].snap, 'd');
 
-    // Bad input never fails the edit.
+    // Cursor's agent runs Claude Code hooks too: ignored.
+    const cursorFile = path.join(tmp, 'cursor.txt');
+    fs.writeFileSync(cursorFile, 'c');
+    hook({
+        hook_event_name: 'preToolUse', tool_name: 'Write', tool_input: { file_path: cursorFile },
+        session_id: 'c1', conversation_id: 'c1', cursor_version: '3.32.25',
+    });
+    hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: cursorFile }, cursor_version: '3' });
+    hook({ hook_event_name: 'postToolUse', tool_name: 'Write', tool_input: { file_path: cursorFile } });
+    assert.equal(fs.existsSync(folderOf(cursorFile)), false, 'nothing recorded for Cursor');
+
+    // Other events and bad input never fail the edit and record nothing.
+    hook({ hook_event_name: 'UserPromptSubmit', tool_input: { file_path: file } });
     hook('not json');
-    hook(JSON.stringify({ tool_name: 'Edit', tool_input: {} }));
-    hook(JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: tmp } })); // a directory
-    assert.equal(fs.readdirSync(state).filter((f) => f.endsWith('.json')).length, 4);
+    hook({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: {} });
+    hook({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: tmp } }); // a directory
+    assert.equal(events(file).length, 2);
+    assert.equal(fs.readdirSync(path.join(state, 'files')).length, 5);
 
     console.log(`hook tests ok (${checks} runs)`);
 } finally {
